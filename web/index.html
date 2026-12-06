@@ -1,1 +1,236 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rea-web – bryt ner en video</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #fff; --ink: #1c1b19; --muted: #6b6860; --line: #e2dfd6;
+    --accent: #3d4fd6; --accent-ink: #fff; --ok: #1f7a4d; --err: #b3261e; --warn: #9a6400;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151513; --card: #1f1e1b; --ink: #efede6; --muted: #9c988d; --line: #34322d;
+      --accent: #7f8dff; --accent-ink: #11121f; --ok: #5fd39a; --err: #ff8a80; --warn: #f0b64d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -.01em; }
+  h2 { font-size: 1.05rem; margin: 32px 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  #drop { border: 2px dashed var(--line); border-radius: var(--radius); padding: 32px 16px; text-align: center;
+          cursor: pointer; transition: border-color .15s, background .15s; }
+  #drop:hover, #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  #drop strong { display: block; font-size: 1.05rem; }
+  #drop span { color: var(--muted); font-size: .9rem; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  input[type=text], input[type=password], select {
+    font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  input[type=text], input[type=password] { flex: 1 1 220px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+           border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible, #drop:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+  #msg { margin-top: 12px; min-height: 1.4em; font-size: .92rem; }
+  #msg.err { color: var(--err); }
+  .job { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px 16px; }
+  .job + .job { margin-top: 10px; }
+  .job .t { font-weight: 600; overflow-wrap: anywhere; }
+  .job .meta { color: var(--muted); font-size: .88rem; grid-column: 1; }
+  .job .act { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; align-items: center; }
+  .badge { font-size: .78rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+  .done { color: var(--ok); } .error { color: var(--err); }
+  .queued, .downloading, .running { color: var(--warn); }
+  .verdict { grid-column: 1 / -1; font-size: .95rem; }
+  .err-text { grid-column: 1 / -1; color: var(--err); font-size: .9rem; }
+  details { grid-column: 1 / -1; }
+  summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+  pre { margin: 8px 0 0; max-height: 240px; overflow: auto; background: var(--bg); border: 1px solid var(--line);
+        border-radius: 8px; padding: 8px; font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bar { height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 10px; display: none; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .hidden { display: none !important; }
+  .empty { color: var(--muted); text-align: center; padding: 24px; }
+  a { color: var(--accent); }
+  @media (max-width: 520px) { .job { grid-template-columns: 1fr; } .job .act { grid-column: 1; grid-row: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>rea-web</h1>
+  <p class="sub">Ladda upp en video så tar <a href="https://github.com/JuneYaooo/rea-video" target="_blank" rel="noopener">rea-video</a>
+    reda på hur den gjordes: klipp för klipp, inspelad, AI-genererad eller kodad, plus ljud, text och hur du gör om den.</p>
 
+  <section id="login" class="card hidden">
+    <strong>Logga in</strong>
+    <div class="row">
+      <input id="token" type="password" placeholder="Åtkomstkod" autocomplete="current-password" aria-label="Åtkomstkod">
+      <button id="loginBtn" class="primary">Logga in</button>
+    </div>
+  </section>
+
+  <section id="app" class="hidden">
+    <div id="drop" tabindex="0" role="button" aria-label="Välj eller släpp en videofil">
+      <strong>Släpp en video här eller klicka för att välja</strong>
+      <span id="dropHint">mp4, mov, mkv, webm, avi, m4v</span>
+      <input id="file" type="file" accept="video/*,.mkv" class="hidden">
+    </div>
+    <div class="bar" id="bar"><i></i></div>
+
+    <div class="row">
+      <label for="lang">Rapportspråk</label>
+      <select id="lang">
+        <option value="en">Engelska</option>
+        <option value="zh">Kinesiska</option>
+      </select>
+    </div>
+
+    <div class="row" id="urlRow">
+      <input id="url" type="text" inputmode="url" placeholder="…eller en länk (YouTube m.fl.)" aria-label="Videolänk">
+      <button id="urlBtn">Hämta och bryt ner</button>
+    </div>
+    <div id="msg" role="status" aria-live="polite"></div>
+
+    <h2>Nedbrytningar</h2>
+    <div id="jobs"><div class="empty">Inga ännu.</div></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const STATUS = { queued: "I kö", downloading: "Hämtar", running: "Analyserar", done: "Klar", error: "Fel" };
+  let cfg = {}, timer = null;
+
+  const msg = (t, err) => { $("msg").textContent = t || ""; $("msg").className = err ? "err" : ""; };
+  const fmtDur = s => s == null ? "" : (s >= 60 ? Math.floor(s / 60) + " min " + Math.round(s % 60) + " s" : Math.round(s) + " s");
+  const fmtDate = t => new Date(t * 1000).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
+
+  async function api(path, opts) {
+    const r = await fetch(path, opts);
+    let body = null;
+    try { body = await r.json(); } catch (_) {}
+    if (r.status === 401) { showLogin(); throw new Error("Inloggning krävs"); }
+    if (!r.ok) throw new Error((body && body.error) || ("Fel " + r.status));
+    return body;
+  }
+
+  function showLogin() { $("login").classList.remove("hidden"); $("app").classList.add("hidden"); }
+  function showApp() {
+    $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+    $("urlRow").classList.toggle("hidden", !cfg.ytdlp);
+    $("dropHint").textContent = "mp4, mov, mkv, webm, avi, m4v · högst " + cfg.max_mb + " MB";
+    refresh();
+  }
+
+  /* ---------- jobblista ---------- */
+  const open = new Set();   // jobb-id vars logg är utfälld
+  function render(jobs) {
+    const box = $("jobs");
+    if (!jobs.length) { box.innerHTML = '<div class="empty">Inga ännu.</div>'; return; }
+    box.replaceChildren(...jobs.map(j => {
+      const el = document.createElement("div");
+      el.className = "card job";
+      const t = document.createElement("div"); t.className = "t"; t.textContent = j.title;
+      const act = document.createElement("div"); act.className = "act";
+      const b = document.createElement("span"); b.className = "badge " + j.status; b.textContent = STATUS[j.status] || j.status;
+      act.append(b);
+      if (j.report) {
+        const a = document.createElement("a"); a.href = j.report; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Öppna rapport";
+        act.append(a);
+      }
+      if (!["queued", "downloading", "running"].includes(j.status)) {
+        const d = document.createElement("button"); d.textContent = "Ta bort"; d.setAttribute("aria-label", "Ta bort " + j.title);
+        d.onclick = async () => { if (confirm("Ta bort “" + j.title + "”?")) { try { await api("/api/jobs/" + j.id, { method: "DELETE" }); } catch (e) { msg(e.message, true); } refresh(); } };
+        act.append(d);
+      }
+      const meta = document.createElement("div"); meta.className = "meta";
+      meta.textContent = [fmtDate(j.created), j.duration != null ? fmtDur(j.duration) : "", j.shots ? j.shots + " klipp" : ""].filter(Boolean).join(" · ");
+      el.append(t, act, meta);
+      if (j.verdict) { const v = document.createElement("div"); v.className = "verdict"; v.textContent = j.verdict; el.append(v); }
+      if (j.error) { const e = document.createElement("div"); e.className = "err-text"; e.textContent = j.error; el.append(e); }
+      const det = document.createElement("details");
+      det.open = open.has(j.id);
+      det.ontoggle = () => { det.open ? open.add(j.id) : open.delete(j.id); if (det.open) loadLog(j.id, pre); };
+      const s = document.createElement("summary"); s.textContent = "Logg";
+      const pre = document.createElement("pre"); pre.textContent = "";
+      det.append(s, pre); el.append(det);
+      if (det.open) loadLog(j.id, pre);
+      return el;
+    }));
+  }
+  async function loadLog(id, pre) {
+    try { const j = await api("/api/jobs/" + id); pre.textContent = j.log || "(tom)"; pre.scrollTop = pre.scrollHeight; } catch (_) {}
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    try {
+      const jobs = await api("/api/jobs");
+      render(jobs);
+      const busy = jobs.some(j => ["queued", "downloading", "running"].includes(j.status));
+      timer = setTimeout(refresh, busy ? 2500 : 15000);
+    } catch (_) {}
+  }
+
+  /* ---------- uppladdning ---------- */
+  function upload(file) {
+    if (!file) return;
+    if (file.size > cfg.max_mb * 1024 * 1024) return msg("Filen är större än " + cfg.max_mb + " MB.", true);
+    msg("Laddar upp " + file.name + "…");
+    const bar = $("bar"); bar.style.display = "block"; bar.firstElementChild.style.width = "0";
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/jobs?lang=" + $("lang").value + "&filename=" + encodeURIComponent(file.name));
+    xhr.upload.onprogress = e => { if (e.lengthComputable) bar.firstElementChild.style.width = (100 * e.loaded / e.total) + "%"; };
+    xhr.onload = () => {
+      bar.style.display = "none";
+      if (xhr.status === 401) return showLogin();
+      if (xhr.status === 202) { msg("Uppladdad. Analysen har startat."); refresh(); }
+      else { let m = "Fel " + xhr.status; try { m = JSON.parse(xhr.responseText).error || m; } catch (_) {} msg(m, true); }
+    };
+    xhr.onerror = () => { bar.style.display = "none"; msg("Uppladdningen misslyckades.", true); };
+    xhr.send(file);
+  }
+  const drop = $("drop"), fileInp = $("file");
+  drop.onclick = () => fileInp.click();
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInp.click(); } };
+  fileInp.onchange = () => { upload(fileInp.files[0]); fileInp.value = ""; };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files[0]); };
+
+  $("urlBtn").onclick = async () => {
+    const url = $("url").value.trim();
+    if (!url) return msg("Klistra in en länk först.", true);
+    try {
+      await api("/api/jobs/url", { method: "POST", headers: { "Content-Type": "application/json" },
+                                   body: JSON.stringify({ url, lang: $("lang").value }) });
+      $("url").value = ""; msg("Hämtning startad."); refresh();
+    } catch (e) { msg(e.message, true); }
+  };
+
+  $("loginBtn").onclick = async () => {
+    try {
+      await api("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ token: $("token").value }) });
+      $("token").value = ""; showApp();
+    } catch (e) { alert(e.message); }
+  };
+  $("token").onkeydown = e => { if (e.key === "Enter") $("loginBtn").click(); };
+
+  (async () => {
+    try { cfg = await api("/api/config"); } catch (_) { cfg = {}; }
+    if (cfg.auth && !cfg.authed) showLogin(); else showApp();
+  })();
+})();
+</script>
+</body>
+</html>
